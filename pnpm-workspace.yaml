@@ -12,5 +12,6 @@ overrides:
   # @stryker-mutator/core 10.1.1, which asks for ~10.2.4; no 10.x release has the fix. Stryker
   # calls only Minimatch#match, #negate, #hasMagic and minimatch(), none of which 11.0 removed.
   # Pinned, not a range, so a later major cannot reach Stryker untested. Drop this once a
-  # Stryker release accepts minimatch 11.
-  minimatch: 11.0.9
+  # Stryker release accepts minimatch 11. 11.0.6 to 11.0.9 also carry GHSA-3924-r96c-gp9w
+  # (cache-key bypass), fixed in 11.0.10.
+  minimatch: 11.0.10
