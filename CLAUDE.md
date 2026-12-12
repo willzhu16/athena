@@ -5,14 +5,13 @@
 
 Small TypeScript CLI, no build step, no runtime services. It compiles layered agent
 instructions into per-tool files (`CLAUDE.md`, `AGENTS.md`, `.claude/settings.json`) for
-*other* repos, and detects drift in those repos. Part of the Artemis workspace — if the
-parent directory has `CLAUDE.md`/`PROJECT-GUIDE.md`, read those for workspace-level rules
-(polyrepo layout, boundaries, `check.ps1`/`verify.ps1` gates).
+*other* repos, and detects drift in those repos. When a parent workspace provides
+`CLAUDE.md` or `PROJECT-GUIDE.md`, follow its boundaries and verification instructions.
 
 ## The contract (what the code does)
 
 - `pnpm compile <projectDir>` (`compile.ts`) reads the target's `.athena/config.json`
-  (`{athenaVersion, stack, targets[], tools[], tier?}`) and optional `.athena/project.md`, merges
+  (`{athenaVersion, stack, targets[], tools[], tier?, workflow?}`) and optional `.athena/project.md`, merges
   instruction layers in a fixed order, and **writes into `<projectDir>`**:
   - layers: `00-universal.md` + `10-security.md` + `20-stack-<stack>.md` + one
     `30-target-<t>.md` per target + `project.md` last (`resolveLayers` in compile.ts).
@@ -25,7 +24,8 @@ parent directory has `CLAUDE.md`/`PROJECT-GUIDE.md`, read those for workspace-le
     tool `codex` → `AGENTS.md` + `.codex/config.toml` (file access) +
     `.codex/rules/artemis.rules` (commands), both from `permissions/codex.t<tier>.*`, and
     no `.claude/` surface or slash commands. Codex splits file and command policy across
-    two files, so one Claude profile maps onto two Codex outputs.
+    two files, so one Claude profile maps onto two Codex outputs. These are the legacy
+    outputs; `workflow: "conversation-v1"` adds the assets and conductor override below.
   - each instruction output (CLAUDE.md / AGENTS.md) starts with a one-line header:
     `<!-- ATHENA-COMPILED <version> sha:<16-hex> — edit .athena/project.md ... -->`
     where the sha is sha256 of the body, truncated to 16 chars — deterministic, no
@@ -35,19 +35,20 @@ parent directory has `CLAUDE.md`/`PROJECT-GUIDE.md`, read those for workspace-le
     list. Duplicate targets/tools and path-like layer names are rejected.
   - unknown tool in `config.tools` → throws (KNOWN_TOOLS = `['claude','codex']`,
     compile.ts). No silent fallback — that's a regression guard, keep it.
-- `pnpm doctor <projectDir>` (`doctor.ts`) is read-only; prints `PASS|FAIL <name> — detail`
+  - `workflow` is optional; when supplied it must be exactly `"conversation-v1"`.
+    Omission preserves the legacy compile path. Null, other strings, and other types fail.
+- `pnpm run doctor <projectDir>` (`doctor.ts`) is read-only; prints `PASS|FAIL <name> — detail`
   per check, exit 1 if any FAIL. There is no WARN tier. Checks: config present/parseable/
   well-shaped (unknown tools fail here too, parity with compile), layers resolvable,
-  `CLAUDE.md`/`AGENTS.md` freshness, `.claude/settings.json` byte-equality vs the t1
-  profile, each shipped slash command and hook byte-for-byte, and presence of
+  `CLAUDE.md`/`AGENTS.md` freshness, the configured tier's permission profiles,
+  the installed commands, hooks and skills, and presence of
   `.github/ISSUE_TEMPLATE/task.yml`.
 - `pnpm harness-lint` (`harness-lint.ts`) checks athena's own harness rather than a target
   repo — deterministic and offline, no agent and no network. Checks: every claim in
   `permissions/coherence.json` still holds (the layer states the command AND the named
   profiles cover that direct command prefix, or the claim is marked `advisory` with a
-  reason); every flag-bearing
-  deny rule carries a written acknowledgement (order-sensitive patterns are evadable —
-  REVIEW-2026-07-15 #7); the worst-case compiled bundle stays under `BUNDLE_TOKEN_BUDGET`
+  reason). Each flag-bearing deny rule records its argument-order limitation.
+  The worst-case compiled bundle stays under `BUNDLE_TOKEN_BUDGET`
   (3900, ratcheted to the measured worst case rather than invented; run harness-lint for the
   current estimate); and no rule line repeats inside one
   bundle. It also covers `hooks/`: the directory must match `HOOKS`, and every shipped hook
@@ -87,6 +88,98 @@ parent directory has `CLAUDE.md`/`PROJECT-GUIDE.md`, read those for workspace-le
   Editing any instruction layer, permission profile, or the target's `project.md` makes
   every downstream repo read as drifted until recompiled. That is by design.
 
+## Opt-in conversation workflow
+
+Add `"workflow": "conversation-v1"` to the intended target's existing `.athena/config.json`,
+retaining its other fields. Compile into that target and run doctor. There is no template
+default, automatic fleet adoption, runtime service, or permission-tier change. The human
+[conductor guide](conductor.md#opt-in-conversation-workflow) describes the approved flow;
+[artemis-workflow](skills/artemis-workflow/SKILL.md) is the canonical on-demand procedure.
+
+`workflow.ts` renders the optional instruction entry, shared references, host wrappers,
+and ownership inventory. Both tools get the same duties and artifact contracts:
+
+| Selected host | Additional workflow outputs |
+|---|---|
+| Claude | `.claude/skills/artemis-workflow/` and `.claude/agents/artemis-<role>.md`; `.claude/commands/conductor.md` becomes a thin skill entry. |
+| Codex | `.agents/skills/artemis-workflow/` and `.codex/agents/artemis-<role>.toml`; the existing review-protocol, verify-change, and write-a-packet skills also ship under `.agents/skills/`. |
+
+The Codex renderer adds a missing legacy skill `name` to its frontmatter; it does not
+change that source or the legacy Claude bytes. Role wrappers embed canonical duties and
+point to the installed skill for common references. They do not impose a model override,
+grant new permissions, or create a worktree sandbox. Native loading, dispatch, and browser
+capability need live-host evidence; rendering tests alone cannot establish that behavior.
+
+Both hosts also receive a shared `.athena/delivery.mjs` from the workflow skill.
+Use the [delivery contract](skills/artemis-workflow/references/delivery.md) for new
+substantial changes. The [model plan](skills/artemis-workflow/references/models.md)
+is approved per revision before dispatch. The project tier still controls permissions.
+Host capabilities determine which approved choices can actually run. Optional
+specialists cover security, architecture, performance and adversarial business cases.
+
+For enabled projects, the compiled entry directs agents into main-thread refinement for
+substantial ideas and improvement requests, then orchestration after explicit approval.
+Lead with a short owner plan,
+business examples, design/stack, costs, and limits; link engineering detail. Ask all
+necessary questions, preserve accepted answers, and keep decisions/uncertainty visible.
+The complete package includes decomposition, so no second approval is needed for unchanged
+scope. Explanation-only requests and trivial edits avoid a full workflow. See the
+[packet extension](task-packet.md#for-conversation-v1-projects) and
+[independent review contract](review-protocol.md#conversation-v1-review-and-delivery).
+
+### Ownership, collisions, and rollback
+
+`.athena/workflow-files.json` holds `schemaVersion: 1` and the sorted `files` inventory,
+including itself, for the configured hosts' workflow outputs. This is generated ownership
+scope, not an inventory of every compiled file or a security credential. Keep paths
+relative, inside the target, and exactly within the renderer's expected set. A missing or
+malformed inventory beside existing new workflow destinations is not permission to adopt
+those files. Restore known adoption state rather than hand-marking arbitrary files owned.
+
+Before writing, compile preflights workflow destination ownership and path conflicts.
+An unrelated file, symlink, or incompatible file/directory shape causes rejection before
+output writes. On initial adoption, an existing legacy conductor can be replaced only
+when its bytes match the legacy renderer. Valid already-owned files retain normal
+recompilation behavior. Upgrade accepts the exact previous seven-role inventory
+only for the same tools. New paths remain unowned until successfully compiled.
+Doctor checks installed workflow assets and inventory against
+the same renderer; missing/edited assets or inventory entries fail. Harness-lint checks
+reference reachability and prices the optional entry and role metadata within existing
+ceilings. Do not raise a ceiling merely to fit the workflow.
+
+Disabling is a complete adoption rollback: restore the previous config and pre-existing
+generated files, remove only paths introduced by that adoption diff, then run doctor.
+Restore the previous conductor rather than deleting every inventory path. Reverting the
+complete adoption commit is the normal route. Removing only `workflow` leaves discoverable
+assets; doctor reports them and compile refuses the legacy write. Both check known
+workflow role and artemis-workflow skill paths even if the inventory was removed.
+Generated Codex copies of the base skills carry a frontmatter comment marker, so
+doctor can distinguish those remnants from unrelated owner-written skills with the
+same generic names. The marker never authorizes writes. If both it and the inventory
+are erased, reconstruct ownership from the adoption diff; there is no complete
+provenance recovery from filenames alone.
+Compile does not implicitly delete outputs, and an inventory is not a cleanup authorization.
+
+### Evidence and resumption
+
+The [artifact contract](skills/artemis-workflow/references/artifacts.md) stores an approved
+snapshot, bounded main/worker checkpoints, behavioral red/green evidence and test hashes,
+and a concise honest delivery under `docs/changes/<slug>/`. Independent testers establish
+expectations before implementation; fresh review compares the final tests with that
+baseline. UI work needs actual browser journeys and a separate visual comparison. Full
+applicable verification follows integration; local checks are never described as CI.
+Missing capabilities or interrupted checks remain incomplete. Preserve the existing
+verification commands and use [verification](skills/artemis-workflow/references/verification.md)
+for bounded logs and the project runner contract. Projects supply their own test runners.
+
+[Budget and resume](skills/artemis-workflow/references/budget-and-resume.md) requires known
+included-only usage before optional dispatch/services, explicit bounded spending approval
+for exceptions, and checkpoints throughout work. Unknown telemetry is not zero cost.
+Usage limits stop new dispatch and affected owned work where controls permit; no paid
+fallback, reset polling, or automatic restart. User-triggered resume inspects actual
+git/files/jobs and reruns stale checks within the existing approval. Material changes
+need an approved revision; ordinary steering does not erase the objective.
+
 ## Commands (script contract is frozen — see Boundaries)
 
 - `pnpm install --frozen-lockfile` · `pnpm typecheck` · `pnpm lint` (biome; prints a benign
@@ -94,31 +187,25 @@ parent directory has `CLAUDE.md`/`PROJECT-GUIDE.md`, read those for workspace-le
 - One file: `pnpm exec vitest run doctor.test.ts`
 - `pnpm harness-lint` — no arguments; checks athena's own layers, profiles and commands.
 - `pnpm harness-lint --write` — regenerate `harness-scorecard.json`, then commit the diff.
-- `pnpm test:mutation` — Stryker: rewrites the source a thousand ways and reports how many
-  of those edits a test caught. ~50 s. Fails under `thresholds.break` in
-  `stryker.config.json` (87; measured 88.86 on 2026-09-17). Treat the number as a ratchet:
-  raise it when it rises, never lower it to turn a red build green. Survivors that no test
-  can kill carry a `// Stryker disable next-line all` comment saying why.
+- `pnpm test:mutation` runs Stryker with the threshold in `stryker.config.json`.
+  Preserve the threshold. Document the reason for any mutation exclusion.
 - `pnpm acceptance <packet.md> <report.json>` — fails the build for any acceptance
   criterion with no passing test. Criteria carry ids (`- AC-1: ...`); a test claims one
   by writing `AC-1:` in its name. `pnpm test` writes `reports/tests.json` for it, and
-  `check.ps1` runs it against the whole `packets/` directory. **Pass a directory and every
-  packet in it is checked**; pass a file and only that one is, which is what platform's
-  reusable workflow does after resolving the packet from the issue a PR closes. A directory
-  matching nothing FAILs rather than passing vacuously. It used to name one file, so a second
-  packet beside it was read by nothing — `packets/acceptance-gate.md` is still athena's own packet, kept
-  as the worked example. Mechanises blocking finding 2 of `review-protocol.md`.
+  `pnpm acceptance packets reports/tests.json` checks every packet. A directory
+  matching no packets fails. For a single example, see `packets/acceptance-gate.md`.
 - Property tests live in `properties.test.ts` (fast-check), separate from the per-module
   test files because the seed is configured once there and the invariants span modules.
   **The seed is pinned** — a random one would move the mutation score between runs and
   make a failure unreproducible. Explore by raising `numRuns`, not by unpinning.
-- `pnpm compile <dir>` / `pnpm doctor <dir>` — never point compile at a repo you don't
+- `pnpm run compile <dir>` / `pnpm run doctor <dir>` — never point compile at a repo you don't
   intend to modify, and never at `../platform/templates/*` (it would dump rendered output
   into jinja sources).
 
 ## Map
 
-- `compile.ts`, `doctor.ts` — the whole product. Tests live flat at root next to the code
+- `compile.ts`, `doctor.ts`, `workflow.ts` — compile, drift checks, and optional workflow
+  asset rendering. Tests live flat at root next to the code
   (`*.test.ts`); no `src/`, no `tests/`, no build (`tsx` runs TS directly).
 - `instructions/` — the six canonical layers. `instructions.test.ts` auto-discovers `*.md`
   and enforces a **135-line cap per layer**. Valid `stack` values = existing
@@ -138,10 +225,13 @@ parent directory has `CLAUDE.md`/`PROJECT-GUIDE.md`, read those for workspace-le
   approved scripts can spawn subprocesses, and alternate forms can evade command denies.
   `permissions/README.md` explains the boundary. `coherence.json` tests direct-prefix
   coverage, not runtime isolation, and is read only by harness-lint (compile ignores it).
-- `commands/` — slash commands compile installs verbatim into `.claude/commands/` of every
-  claude-enabled repo (`COMMANDS`, compile.ts). Currently just `conductor.md`. Byte-exact
+- `commands/` — legacy slash commands compile installs verbatim into `.claude/commands/`
+  of claude-enabled repos without the workflow opt-in (`COMMANDS`, compile.ts).
+  Currently just `conductor.md`. Byte-exact
   like the permission profile: doctor reports a local edit as drift. This is the
-  operational twin of the `conductor.md` process doc at the repo root — edit both.
+  operational twin of the legacy section in `conductor.md` — keep those in step.
+  For conversation-v1, `workflow.ts` renders the thin conductor entry; change the workflow
+  references and its human guide without changing the legacy command source.
   harness-lint enforces the half of that which is mechanical: the doc must reference
   `commands/conductor.md`, and the directory must match `COMMANDS`.
 - `hooks/` — node scripts compile installs verbatim into `.claude/hooks/` of every
@@ -150,7 +240,7 @@ parent directory has `CLAUDE.md`/`PROJECT-GUIDE.md`, read those for workspace-le
   `lint` and `typecheck` and exits 2 while either is red, so an agent cannot end a turn on
   work the gate would reject. It is the only part of the harness that runs inside an
   agent's loop rather than in CI.
-  - **Universal on purpose.** Each script calls the frozen package-script contract (D-18)
+  - **Universal on purpose.** Each script calls the standard package scripts
     and detects the toolchain at runtime, so one set of bytes serves pnpm and uv repos and
     doctor can compare them byte-exact. Nothing in a hook parses JSON, so no repo needs jq.
   - **Node, not shell, and not by shebang.** compile writes files without an exec bit and
@@ -167,9 +257,7 @@ parent directory has `CLAUDE.md`/`PROJECT-GUIDE.md`, read those for workspace-le
 - `skills/<name>/SKILL.md` — procedure an agent loads **on demand**. Claude Code preloads
   each skill's `description` and fetches the body only when it decides the skill applies, so
   a skill is the opposite trade from an instruction layer: the layer is always in context and
-  must stay short, the skill body is free until it is needed. Measured on `verify-change`:
-  **91 always-on tokens across three skills against 1915 tokens of bodies.** The same
-  content as instruction layers would have grown the bundle by half and blown the budget.
+  must stay short, the skill body is free until it is needed.
   - **The description is the mechanism, not a label.** It is the only part always loaded and
     the only thing routing sees, so harness-lint gates it: every skill needs one
     (`skillFrontmatterChecks`), their combined always-on cost has its own budget
@@ -185,14 +273,16 @@ parent directory has `CLAUDE.md`/`PROJECT-GUIDE.md`, read those for workspace-le
     do and ship to every repo. Nothing mechanically checks they stay in step: the names
     deliberately differ (`write-a-packet` routes better than `task-packet`), so the
     conductor cross-link trick does not apply, and a name check would not catch content
-    drift anyway. Edit both. Known gap, not a solved one.
+    drift anyway. Keep the base procedures in step. Opt-in additions belong in
+    `skills/artemis-workflow/` and the human guides, leaving legacy skill bytes unchanged.
+    Known gap, not a solved one.
 - `conductor.md`, `task-packet.md`, `review-protocol.md`, `FOREMAN-NOTES.md` — process docs
   for multi-agent work (task packets, review rules, max-3-concurrency conductor pattern).
-  FOREMAN-NOTES is the parking lot for out-of-scope runtime ideas (D-17/D-28).
+  Keep runtime proposals separate from the compiler.
 - `.github/workflows/` — thin callers of `willzhu16/platform/.../{ci,security,codeql}.yml@v1`
   plus `release-athena.yml` (release-please) and `update-major-tag.yml` (moves the `v1` tag).
 
-## Gotchas (verified 2026-07-11)
+## Operational notes
 
 - `package.json` says version 0.0.0 — release-please's `.release-please-manifest.json` is
   the release version. Don't "fix" package.json.
@@ -200,19 +290,16 @@ parent directory has `CLAUDE.md`/`PROJECT-GUIDE.md`, read those for workspace-le
   platform templates provide it in generated repos. A bare compile target will FAIL that
   one check until the file exists.
 - The `review` field in `AthenaConfig` is typed but read by nothing — dead config.
-- Tool `codex` gets a profile but no commands. Its profile is weaker by Codex's design:
-  it applies only once the human trusts the project, and Codex has no per-command deny
-  list, so it carries t1's secret-file denials and not its command denials. See
-  `permissions/README.md`.
-- `.gitattributes` forces LF everywhere; doctor's verbatim checks are byte-exact, so CRLF
-  anywhere in `.claude/settings.json`, `.claude/commands/*`, the profiles or `commands/`
-  reads as drift. Keep LF.
+- The Codex integration ships a file access profile and separate command rules.
+  See [permission profiles](permissions/README.md) for the tier mapping and limits.
+- Keep text files LF. Doctor compares JSON settings structurally when formatting
+  differs. Commands, hooks, rules and workflow files must match byte for byte.
 - Conventional commits enforced in CI by commitlint (`.commitlintrc.json`); branch names
   for agent work follow `agent/<tool>/<task-slug>` per `00-universal.md`.
 
 ## Boundaries
 
-- Frozen cross-repo contracts (breaking to rename, D-18): package scripts
+- Frozen cross-repo contracts (breaking to rename): package scripts
   `lint`/`typecheck`/`test`; CI check names `ci / lint|typecheck|test|commits`; plain
   `vX.Y.Z` tag shape; the `ATHENA-COMPILED` header format that doctor parses.
 - Never push, tag, or create releases here — tags drive release-please and the moving `v1`

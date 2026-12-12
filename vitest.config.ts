@@ -25,7 +25,7 @@ export default defineConfig({
       reporter: ['text', 'cobertura'],
       // Scoped to the CLI source, so a brand-new untested file counts as 0 rather than
       // being invisible, and config/test files cannot inflate the number.
-      include: ['compile.ts', 'doctor.ts', 'harness-lint.ts', 'acceptance.ts'],
+      include: ['compile.ts', 'doctor.ts', 'harness-lint.ts', 'acceptance.ts', 'workflow.ts'],
       // Floors, ratcheted to the measured numbers and set under them. athena is where the
       // testing standard is written, so it holds itself to the standard it publishes.
       // Lowering one now fails harness-lint's ratchet unless ratchet.json carries an

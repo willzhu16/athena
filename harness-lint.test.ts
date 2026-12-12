@@ -3,7 +3,6 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
-import { SKILLS } from './compile.ts';
 import {
   type AcknowledgedDeny,
   anyFailed,
@@ -49,6 +48,7 @@ import {
   readRatchet,
   SCORECARD_FILE,
   SKILL_DESCRIPTION_BUDGET,
+  HARNESS_SKILLS as SKILLS,
   scorecardCheck,
   serializeScorecard,
   skillAmbiguityCheck,
@@ -82,7 +82,7 @@ const profile = (deny: string[]): string => JSON.stringify({ permissions: { allo
 
 describe('deny-rule soundness', () => {
   it('flags a deny pattern that names a flag', () => {
-    // Regression: REVIEW-2026-07-15 finding #7 — permission rules match the leading text
+    // Permission rules match the leading text
     // of a command, so `Bash(git push --force:*)` never sees `git push origin main --force`.
     expect(isOrderSensitive('git push --force')).toBe(true);
     expect(isOrderSensitive('git push -f')).toBe(true);

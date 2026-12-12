@@ -24,11 +24,41 @@
   },
   "skills": {
     "budgetTokens": 400,
-    "alwaysOnTokens": 91,
+    "alwaysOnTokens": 136,
     "onDemandTokens": {
+      "artemis-workflow": 888,
       "review-protocol": 604,
       "verify-change": 705,
       "write-a-packet": 573
+    }
+  },
+  "workflow": {
+    "entryTokens": 51,
+    "roleMetadataTokens": 222,
+    "combinedMetadataTokens": 358,
+    "worstBundleTokens": 3897,
+    "referenceTokens": {
+      "refiner": 1190,
+      "orchestrator": 1372,
+      "designer": 631,
+      "tester": 680,
+      "ui-tester": 804,
+      "implementer": 733,
+      "reviewer": 786,
+      "business-analyst": 455,
+      "explainer": 531,
+      "security-reviewer": 225,
+      "architecture-reviewer": 208,
+      "performance-tester": 223,
+      "adversarial-tester": 248,
+      "artifacts": 1434,
+      "style": 530,
+      "verification": 1718,
+      "budget-and-resume": 1150,
+      "learning": 500,
+      "delivery": 1597,
+      "models": 889,
+      "regressions": 505
     }
   },
   "coverage": {

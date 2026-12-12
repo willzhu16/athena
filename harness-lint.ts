@@ -13,6 +13,7 @@ import {
   SKILLS,
   settingsProfileFor,
 } from './compile.ts';
+import { WORKFLOW_ENTRY, WORKFLOW_REFERENCES, WORKFLOW_ROLES, WORKFLOW_SKILL } from './workflow.ts';
 
 /**
  * `athena harness-lint`: measures and tests the harness itself, rather than a repo that
@@ -95,36 +96,7 @@ export interface HarnessReport {
   scorecard: Scorecard | null;
 }
 
-/**
- * Estimated-token ceiling for the shared layer bundle, ratcheted to the measured worst case
- * rather than invented — the same move platform made with its coverage floor. 4000 was a
- * guess with 16% slack, guarding a two-target configuration no repo in the fleet actually
- * loads; the real shipping bundles are smaller (cf-worker-app ~3006, py-tool ~2451).
- *
- * Raising this is meant to be a deliberate one-line act that shows up in a diff alongside
- * the regenerated scorecard. Project instructions, skills and tool output sit outside it.
- *
- * Raised 3600 -> 3800 on 2026-09-17 by owner decision, to pay for the hooks section in
- * 00-universal. Worth naming the tension: the research behind that section says instruction
- * text is the least effective harness edit there is, so a rising number here is a cost to
- * justify, not headroom to spend. The section earns it by pointing at a gate that runs on
- * its own; prose that only asks an agent to remember something does not.
- *
- * Raised 3800 -> 3900 on 2026-09-19, and this one was not free. It pays for three
- * corrections: 20-stack-python listed under "what the linter can't check" three rules ruff
- * now checks, 30-target-workers said `nodejs_compat` was opt-in when the template ships it
- * on, and the session-log format had drifted from platform's template. Absorbing it was
- * tried first and mostly failed — deduplicating the Honesty section against the hooks
- * section and cutting the python layer's stale bullets clawed back most of +141, not all of
- * it. Two link-consolidation attempts made it worse and were reverted.
- *
- * The number to question next is what this budget measures, not how big it is. The worst
- * case is ts+vscode-ext+workers, a two-target configuration no repo in the fleet loads. The
- * bundles that actually ship are far smaller (ts+workers ~3419, python+none ~2841), so this
- * ceiling is pricing a hypothetical while the real ones have hundreds of tokens spare.
- * Budgeting the shipping configurations instead would be a truer gate — a design change,
- * logged in TODO.md rather than smuggled in here.
- */
+/** Applies to the largest supported layer combination. Budget changes require a new scorecard. */
 export const BUNDLE_TOKEN_BUDGET = 3900;
 
 /** Cheap offline stand-in for a real tokenizer — no dependency, consistent across runs. */
@@ -309,7 +281,7 @@ export const bashCommand = (rule: string): string | null => {
 /**
  * True when a deny pattern names a flag. Permission rules match on the leading text of a
  * command, so a flag written into the pattern is only caught in that exact position —
- * moving it after positional arguments walks around the rule (REVIEW-2026-07-15 #7).
+ * moving it after positional arguments can bypass the rule.
  */
 export const isOrderSensitive = (command: string): boolean =>
   command.split(/\s+/).some((token) => token.startsWith('-'));
@@ -544,6 +516,13 @@ export interface Scorecard {
     alwaysOnTokens: number;
     onDemandTokens: Record<string, number>;
   };
+  workflow: {
+    entryTokens: number;
+    roleMetadataTokens: number;
+    combinedMetadataTokens: number;
+    worstBundleTokens: number;
+    referenceTokens: Record<string, number>;
+  };
   coverage: {
     claims: number;
     advisoryClaims: number;
@@ -751,6 +730,7 @@ const readSkill = (skillsDir: string, name: string): string =>
  * the bundle budget, because this is the always-on cost of the on-demand mechanism.
  */
 export const SKILL_DESCRIPTION_BUDGET = 400;
+export const HARNESS_SKILLS = [...SKILLS, WORKFLOW_SKILL];
 
 /** The `description:` line of a skill, or null when the frontmatter is missing or unlabelled. */
 export const skillDescription = (source: string): string | null => {
@@ -779,7 +759,7 @@ export const skillFrontmatterChecks = (skillsDir: string): Finding[] =>
 /** A skill directory SKILLS does not list never ships; a listed one absent makes compile throw. */
 export const skillsManifestCheck = (skillsDir: string): Finding => {
   const onDisk = skillDirs(skillsDir);
-  const listed: string[] = [...SKILLS];
+  const listed: string[] = HARNESS_SKILLS;
   const orphans = onDisk.filter((name) => !listed.includes(name));
   const absent = listed.filter((name) => !onDisk.includes(name));
   const problems = [
@@ -811,6 +791,57 @@ export const skillBudgetCheck = (skillsDir: string): Finding => {
       ? `~${cost} always-on tokens (budget ${SKILL_DESCRIPTION_BUDGET})`
       : `~${cost} always-on tokens exceeds budget ${SKILL_DESCRIPTION_BUDGET}`,
   };
+};
+
+const roleMetadataTokens = (): number =>
+  estimateTokens(
+    Object.entries(WORKFLOW_ROLES)
+      .map(([name, description]) => `artemis-${name}\n${description}`)
+      .join('\n').length,
+  );
+
+const workflowCosts = (costs: BundleCost[]): BundleCost[] =>
+  costs.map((cost) => ({
+    ...cost,
+    chars: cost.chars + WORKFLOW_ENTRY.length + 2,
+    lines: cost.lines + WORKFLOW_ENTRY.split('\n').length + 1,
+    estimatedTokens: estimateTokens(cost.chars + WORKFLOW_ENTRY.length + 2),
+  }));
+
+export const workflowChecks = (costs: BundleCost[], skillsDir: string): Finding[] => {
+  const metadata = skillDescriptionCost(skillsDir) + roleMetadataTokens();
+  const findings: Finding[] = [
+    { ...budgetCheck(workflowCosts(costs)), name: 'workflow bundle budget' },
+    {
+      name: 'workflow metadata budget',
+      ok: metadata <= SKILL_DESCRIPTION_BUDGET,
+      detail: `~${metadata} skill-description and role-metadata tokens (budget ${SKILL_DESCRIPTION_BUDGET})`,
+    },
+  ];
+  try {
+    const source = join(skillsDir, WORKFLOW_SKILL);
+    const names = readdirSync(join(source, 'references')).sort();
+    const expected = WORKFLOW_REFERENCES.map((name) => `${name}.md`).sort();
+    const entry = readFileSync(join(source, 'SKILL.md'), 'utf8');
+    const links = [...entry.matchAll(/\]\((references\/[^)]+)\)/g)].map((match) => match[1]);
+    const reachable = expected.every((name) => links.includes(`references/${name}`));
+    const resolves = links.every((path) => expected.includes(path.slice('references/'.length)));
+    const present = expected.every(
+      (name) => readFileSync(join(source, 'references', name), 'utf8').trim().length > 0,
+    );
+    const ok =
+      JSON.stringify(names) === JSON.stringify(expected) && reachable && resolves && present;
+    findings.push({
+      name: 'workflow references',
+      ok,
+      detail: ok
+        ? 'all canonical references are present and reachable'
+        : 'reference manifest, links, or contents differ',
+    });
+  } catch (error) {
+    findings.push({ name: 'workflow references', ok: false, detail: (error as Error).message });
+  }
+  return findings;
 };
 
 /** Content words of a description, for comparing what two skills claim to cover. */
@@ -1161,6 +1192,15 @@ export const buildScorecard = (
   for (const name of skillDirs(skillsDir)) {
     skillBodies[name] = estimateTokens(readSkill(skillsDir, name).length);
   }
+  const referenceTokens: Record<string, number> = {};
+  for (const name of WORKFLOW_REFERENCES) {
+    const path = join(skillsDir, WORKFLOW_SKILL, 'references', `${name}.md`);
+    try {
+      referenceTokens[name] = estimateTokens(readFileSync(path, 'utf8').length);
+    } catch {
+      referenceTokens[name] = 0;
+    }
+  }
   return {
     note: SCORECARD_NOTE,
     budget: { bundleTokens: BUNDLE_TOKEN_BUDGET },
@@ -1176,6 +1216,13 @@ export const buildScorecard = (
       budgetTokens: SKILL_DESCRIPTION_BUDGET,
       alwaysOnTokens: skillDescriptionCost(skillsDir),
       onDemandTokens: skillBodies,
+    },
+    workflow: {
+      entryTokens: estimateTokens(WORKFLOW_ENTRY.length + 2),
+      roleMetadataTokens: roleMetadataTokens(),
+      combinedMetadataTokens: skillDescriptionCost(skillsDir) + roleMetadataTokens(),
+      worstBundleTokens: Math.max(...workflowCosts(costs).map((cost) => cost.estimatedTokens)),
+      referenceTokens,
     },
     coverage: {
       claims: coherence.claims.length,
@@ -1269,6 +1316,7 @@ export const harnessLint = (
       ...skillFrontmatterChecks(resolvedSkillsDir),
       skillBudgetCheck(resolvedSkillsDir),
       skillAmbiguityCheck(resolvedSkillsDir),
+      ...workflowChecks(costs, resolvedSkillsDir),
       ...hooksWiredCheck(permissionsDir),
       ...codexSecretsCheck(permissionsDir),
       ...ratchetFindings(athenaRoot),
