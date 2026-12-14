@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.10.0](https://github.com/willzhu16/athena/compare/v1.9.2...v1.10.0) (2026-12-14)
+
+
+### Features
+
+* **workflow:** add opt-in delivery checks for Codex and Claude ([#71](https://github.com/willzhu16/athena/issues/71)) ([8328249](https://github.com/willzhu16/athena/commit/83282491c01b16f54b1afee9bad026bf8957f95d))
+
 ## [1.9.2](https://github.com/willzhu16/athena/compare/v1.9.1...v1.9.2) (2026-10-19)
 
 
