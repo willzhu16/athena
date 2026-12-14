@@ -1,9 +1,10 @@
 # Permission profiles and their limits
 
-Compile installs the profile a repo's `tier` names (0-2, default 1) and doctor compares it
-byte-for-byte. t0 is a read-only reviewer, t1 the standard author agent, t2 t1 plus preview
-deploys. Only t1 currently ships a Codex counterpart, so `tier: 0` or `tier: 2` together
-with tool `codex` is a compile error rather than a silent fall back to t1's permissions.
+Each project selects a permission tier with `tier` in `.athena/config.json`.
+Tier 0 is for review, tier 1 (the default) for development, and tier 2 adds
+preview deployments. All three include Claude settings and a Codex configuration
+and rules file. The compiler installs the files for the selected tools, and
+`doctor` checks the installed profiles for drift.
 
 The profiles deny named direct commands and direct reads of `.env`, `.env.*`, and
 `secrets/**`. t1/t2 automatically approve named development commands and frozen installs,
@@ -37,24 +38,9 @@ repos retain their previous profile until the updated output is installed.
 
 ## The Codex profile
 
-`codex.config.toml` is installed at `.codex/config.toml` for any repo whose config lists
-tool `codex`, and doctor checks it byte-for-byte like the Claude profile. It is genuinely
-weaker, in two ways that are properties of Codex rather than defects to fix.
-
-**It applies only once the human trusts the project.** Codex "loads project-scoped config
-files only when the project is trusted. If the project is untrusted, Codex ignores project
-`.codex/` layers." A repo cannot restrict — or widen — itself unilaterally. An
-admin-managed `requirements.toml` further bounds what a project may even request.
-
-**Codex has no per-command deny list.** There is no equivalent of `Bash(wrangler deploy:*)`.
-Command-level control comes from the sandbox and the approval prompt instead. So the command
-half of t1 has no analog here, and the controls that actually stop a deploy are the ones
-that always did: production credentials are absent from the agent's environment, and the
-branch ruleset and tag-gated environment live on GitHub.
-
-What does carry across is the half both schemas can express: the secret files an agent must
-never read. `harness-lint` asserts that for every tier, and deliberately asserts nothing
-more — claiming the two formats are equivalent would be the more dangerous error.
+Check project trust and host policy before relying on project settings. Verify
+the intended operations in the target environment. The two tools express file
+and command permissions differently.
 
 ### Tiers on the Codex side
 
@@ -87,8 +73,7 @@ beside it, because the most restrictive matching rule wins: an `allow` for
 ### What the rules format gives us that the Claude format does not
 
 `match` and `not_match` are inline unit tests, and Codex **refuses to load a rules file**
-whose `match` example fails to match. A rule cannot silently stop working — which is exactly
-how the semgrep pack and the ntfy rule each rotted before anyone noticed.
+whose `match` example fails to match. These examples catch changes to the command prefixes covered by the tests.
 
 That also lets the known gaps be written down and tested. Prefix matching has the same hole
 in both tools:

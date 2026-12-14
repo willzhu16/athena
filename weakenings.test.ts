@@ -93,6 +93,28 @@ interface Weakening {
 
 const WEAKENINGS: Weakening[] = [
   {
+    what: 'workflow instructions that exceed the existing bundle ceiling',
+    weaken: (root) =>
+      edit(
+        join(root, 'instructions/00-universal.md'),
+        (text) => `${text}\n${'growth '.repeat(30)}\n`,
+      ),
+    caught: 'workflow bundle budget',
+  },
+  {
+    what: 'workflow discovery metadata that exceeds the shared ceiling',
+    weaken: (root) =>
+      edit(join(root, 'skills/artemis-workflow/SKILL.md'), (text) =>
+        text.replace(/^description:.*$/m, `description: ${'routing '.repeat(300)}`),
+      ),
+    caught: 'workflow metadata budget',
+  },
+  {
+    what: 'an unreachable workflow reference',
+    weaken: (root) => rmSync(join(root, 'skills/artemis-workflow/references/tester.md')),
+    caught: 'workflow references',
+  },
+  {
     what: 'a skill directory that ships to nobody',
     weaken: (root) => {
       mkdirSync(join(root, 'skills', 'rogue'));
@@ -272,6 +294,9 @@ const FAMILIES: RegExp[] = [
   /^codex t\d secret denials$/,
   /^ratchet\b/,
   /^harness-scorecard\.json$/,
+  /^workflow bundle budget$/,
+  /^workflow metadata budget$/,
+  /^workflow references$/,
 ];
 
 const familyOf = (name: string): RegExp | undefined => FAMILIES.find((family) => family.test(name));
@@ -350,20 +375,7 @@ describe('the weakening table covers every gate', () => {
 });
 
 describe("the mutation gate's own verdict", () => {
-  /**
-   * Stryker counts a timed-out mutant as killed. That is right for an infinite loop and wrong
-   * for a mutant that merely made the code slower, and the two are told apart only by how
-   * long the runner waits. Left at the default 5000ms this file was the thing that pushed
-   * them over: it copies the shipped config, so it covers most of harness-lint, and every
-   * mutant there began re-running twenty-odd slow tests.
-   *
-   * Measured on 59d8c52, same machine, back to back. At the default the score read 93.25,
-   * 93.09 and 94.49 with 56 to 87 timeouts, so a busier machine bought three points. At the
-   * committed values three consecutive runs read 90.50, identical down to the 2 timeouts,
-   * which is the count from before this file existed. A floor ratcheted against the higher
-   * number would go red on a slow runner with nothing wrong, which is the failure this whole
-   * file exists to prevent, aimed this time at the gate doing the measuring.
-   */
+  // Stryker counts timeouts as kills. Allow slow filesystem tests to finish on busy runners.
   const MINIMUM_TIMEOUT_MS = 30_000;
   const MINIMUM_TIMEOUT_FACTOR = 3;
 

@@ -2,12 +2,19 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import {
+  WORKFLOW,
+  WORKFLOW_ENTRY,
+  WORKFLOW_MANIFEST,
+  workflowFiles,
+  workflowInventory,
+  workflowPathIssue,
+  workflowRemnants,
+} from './workflow.ts';
 
 /**
- * The athena compiler: turns the canonical instruction layers plus a repo's `.athena`
- * config into the per-tool files each agent reads (CLAUDE.md / AGENTS.md / …). It exists
- * so one source of guidance compiles to whatever format any tool wants (D-16), and so
- * drift is detectable: output is deterministic and carries a content hash.
+ * Render tool-specific files from a shared set of instruction layers.
+ * Deterministic output lets doctor detect drift without relying on timestamps.
  */
 
 export interface ReviewConfig {
@@ -23,6 +30,7 @@ export interface AthenaConfig {
   /** Permission tier, 0-2. Omitted means DEFAULT_TIER, so existing repos do not drift. */
   tier?: number;
   review?: ReviewConfig;
+  workflow?: typeof WORKFLOW;
 }
 
 export interface CompileInputs {
@@ -38,6 +46,7 @@ export interface CompiledOutputs {
   hash: string;
   body: string;
   files: Record<string, string>;
+  legacyWorkflowFiles?: Record<string, string>;
 }
 
 const MARKER = 'ATHENA-COMPILED';
@@ -48,7 +57,7 @@ export const KNOWN_TOOLS = ['claude', 'codex'] as const;
 /**
  * Permission tiers that exist as files: t0 reviewer (read-only), t1 author, t2 author plus
  * preview deploys. A repo picks one with `tier` in its config. Adding a tier is adding the
- * two profile files for it, the same way adding an instruction layer adds a valid stack.
+ * matching Claude settings, Codex configuration and command rules.
  */
 export const KNOWN_TIERS = [0, 1, 2] as const;
 
@@ -89,7 +98,7 @@ export const COMMANDS = ['conductor.md'] as const;
  * for an agent to remember it: the layers can ask for a green gate, but only the Stop hook
  * makes "done" mean the gate actually ran.
  *
- * Deliberately universal. Each script calls the frozen package-script contract (D-18) and
+ * Each script calls the project's standard package scripts and
  * detects the toolchain at runtime, so one set of bytes serves every stack and doctor can go
  * on comparing them verbatim.
  */
@@ -144,6 +153,9 @@ export function validateConfig(value: unknown): asserts value is AthenaConfig {
       fail(`unknown tier "${String(tier)}" — known tiers: ${KNOWN_TIERS.join(', ')}`);
     }
   }
+  if (Object.hasOwn(config, 'workflow') && config.workflow !== WORKFLOW) {
+    fail(`"workflow" must be "${WORKFLOW}" when supplied`);
+  }
 }
 
 /** Instruction layer filenames for a config, in canonical merge order (numeric prefix). */
@@ -164,9 +176,8 @@ const readLayer = (instructionsDir: string, name: string): string => {
 };
 
 /**
- * Read a permission profile, naming it when absent. Only t1 ships a Codex profile today, so
- * `tier: 0` plus tool `codex` must fail loudly rather than install t1's permissions under a
- * tier that promised something stricter.
+ * A missing profile must fail compilation. Falling back to the default tier could
+ * silently grant more permissions than the project requested.
  */
 const readProfile = (permissionsDir: string, name: string): string => {
   const path = join(permissionsDir, name);
@@ -183,6 +194,7 @@ export const buildBody = (
   projectLayer: string,
 ): string => {
   const parts = resolveLayers(config).map((name) => readLayer(instructionsDir, name));
+  if (config.workflow === WORKFLOW) parts.push(WORKFLOW_ENTRY);
   parts.push(projectLayer.trimEnd());
   return `${parts.join('\n\n')}\n`;
 };
@@ -243,6 +255,14 @@ export const compile = (config: AthenaConfig, inputs: CompileInputs): CompiledOu
       files['.codex/rules/artemis.rules'] = readProfile(inputs.permissionsDir, codexRulesFor(tier));
     }
   }
+  if (config.workflow === WORKFLOW) {
+    const legacyWorkflowFiles: Record<string, string> = {};
+    if (config.tools.includes('claude')) {
+      legacyWorkflowFiles['.claude/commands/conductor.md'] = files['.claude/commands/conductor.md'];
+    }
+    Object.assign(files, workflowFiles(config.tools, inputs.skillsDir, SKILLS));
+    return { hash, body, files, legacyWorkflowFiles };
+  }
   return { hash, body, files };
 };
 
@@ -256,6 +276,30 @@ const readProjectLayer = (projectDir: string): string => {
 
 /** Write compiled outputs into the project, creating parent directories as needed. */
 export const writeOutputs = (projectDir: string, outputs: CompiledOutputs): string[] => {
+  const inventoryPath = join(projectDir, WORKFLOW_MANIFEST);
+  const expectedInventory = outputs.files[WORKFLOW_MANIFEST];
+  if (!expectedInventory && workflowRemnants(projectDir, SKILLS).length > 0) {
+    throw new Error(
+      'athena: workflow assets remain; rollback the complete adoption change before legacy compile',
+    );
+  }
+  if (expectedInventory) {
+    const expected = JSON.parse(expectedInventory).files as string[];
+    const checkedDirectories = new Set<string>();
+    for (const relative of Object.keys(outputs.files)) {
+      const issue = workflowPathIssue(projectDir, relative, checkedDirectories);
+      if (issue) throw new Error(`athena: ${issue}`);
+    }
+    const owned = existsSync(inventoryPath)
+      ? workflowInventory(readFileSync(inventoryPath, 'utf8'), expected)
+      : [];
+    for (const relative of Object.keys(outputs.files)) {
+      const path = join(projectDir, relative);
+      if (!expected.includes(relative) || owned.includes(relative) || !existsSync(path)) continue;
+      if (outputs.legacyWorkflowFiles?.[relative] === readFileSync(path, 'utf8')) continue;
+      throw new Error(`athena: workflow destination conflict: ${relative}`);
+    }
+  }
   const written: string[] = [];
   for (const [relative, contents] of Object.entries(outputs.files)) {
     const path = join(projectDir, relative);

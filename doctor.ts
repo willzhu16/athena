@@ -15,12 +15,13 @@ import {
   tierOf,
   validateConfig,
 } from './compile.ts';
+import { WORKFLOW, workflowFiles, workflowPathIssue, workflowRemnants } from './workflow.ts';
 
 /**
  * `athena doctor`: validates that a repo's harness state is consistent — config parses,
  * compiled files exist and are fresh against the current layers (drift detection), the
  * permission profile is installed, and the task-packet template is present. Run manually
- * and by the weekly athena-sync workflow (spec 04 §3).
+ * and by the weekly athena-sync workflow.
  */
 
 export interface Check {
@@ -225,6 +226,7 @@ export const doctor = (
       ),
     );
     for (const command of COMMANDS) {
+      if (config.workflow === WORKFLOW && command === 'conductor.md') continue;
       checks.push(
         verbatimCheck(
           projectDir,
@@ -281,6 +283,35 @@ export const doctor = (
   }
   if (config.tools.includes('codex') && expectedHash !== null) {
     checks.push(freshnessCheck(projectDir, 'AGENTS.md', expectedHash));
+  }
+  if (config.workflow === WORKFLOW) {
+    try {
+      const files = workflowFiles(config.tools, resolvedSkillsDir, SKILLS);
+      const checkedDirectories = new Set<string>();
+      for (const [path, expected] of Object.entries(files)) {
+        const issue = workflowPathIssue(projectDir, path, checkedDirectories);
+        const actual = issue ? null : readInstalled(join(projectDir, path));
+        checks.push({
+          name: path,
+          ok: actual === expected,
+          detail:
+            issue ??
+            (actual === expected
+              ? 'matches workflow source'
+              : 'workflow artifact missing or changed'),
+        });
+      }
+    } catch (error) {
+      checks.push({ name: 'workflow sources', ok: false, detail: (error as Error).message });
+    }
+  } else {
+    for (const path of workflowRemnants(projectDir, SKILLS)) {
+      checks.push({
+        name: path,
+        ok: false,
+        detail: 'workflow assets remain; rollback complete adoption',
+      });
+    }
   }
   checks.push(presenceCheck(projectDir, '.github/ISSUE_TEMPLATE/task.yml'));
   return checks;
