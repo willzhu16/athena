@@ -26,7 +26,7 @@
     "budgetTokens": 400,
     "alwaysOnTokens": 136,
     "onDemandTokens": {
-      "artemis-workflow": 888,
+      "artemis-workflow": 964,
       "review-protocol": 604,
       "verify-change": 705,
       "write-a-packet": 573
@@ -36,10 +36,10 @@
     "entryTokens": 51,
     "roleMetadataTokens": 222,
     "combinedMetadataTokens": 358,
-    "worstBundleTokens": 3897,
+    "worstBundleTokens": 3896,
     "referenceTokens": {
-      "refiner": 1190,
-      "orchestrator": 1372,
+      "refiner": 1285,
+      "orchestrator": 1389,
       "designer": 631,
       "tester": 680,
       "ui-tester": 804,
@@ -51,12 +51,12 @@
       "architecture-reviewer": 208,
       "performance-tester": 223,
       "adversarial-tester": 248,
-      "artifacts": 1434,
+      "artifacts": 1468,
       "style": 530,
       "verification": 1718,
       "budget-and-resume": 1150,
       "learning": 500,
-      "delivery": 1597,
+      "delivery": 1816,
       "models": 889,
       "regressions": 505
     }

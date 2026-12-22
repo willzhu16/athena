@@ -30,7 +30,10 @@ rounds as consequential ambiguity requires. Carry answers forward and update dec
 and uncertainty regularly. The short owner page leads; detailed engineering contracts
 are linked. For a new visual direction, prepare alternatives and a selected mockup.
 Include a recommended [model per task](skills/artemis-workflow/references/models.md).
-Ask explicitly for approval of the plan and model mix together before dispatch.
+Run [preview](skills/artemis-workflow/references/delivery.md), open the drafts
+and show a chat summary with direct links to the spec, plan and visuals. If a
+draft is unavailable, resolve it before asking. Ask for the plan and mix together.
+Only record the preview the owner explicitly accepted, then check it before dispatch.
 If a designer or analyst needs to start earlier, approve that limited mix first.
 Discovery answers alone are not approval, and the approved decomposition needs no second
 approval. An improvement audit waits for the owner's selection before implementation.

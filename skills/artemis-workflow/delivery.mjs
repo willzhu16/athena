@@ -77,7 +77,10 @@ function save(path, value, once = false) {
   const destination = local(`${task}/${path}`);
   mkdirSync(dirname(destination), { recursive: true });
   const temp = `${destination}.${randomUUID()}.tmp`;
-  const bytes = typeof value === 'string' ? value : `${JSON.stringify(value, null, 2)}\n`;
+  const bytes =
+    typeof value === 'string' || Buffer.isBuffer(value)
+      ? value
+      : `${JSON.stringify(value, null, 2)}\n`;
   try {
     writeFileSync(temp, bytes, { flag: 'wx' });
     if (once) linkSync(temp, destination);
@@ -98,34 +101,18 @@ function checkpoint() {
   console.log('Checkpoint saved');
 }
 
-function approval() {
+function latestRevision() {
   const root = local(`${task}/approved`);
-  const revisions = readdirSync(root)
+  if (!lstatSync(root, { throwIfNoEntry: false })) return;
+  return readdirSync(root)
     .filter((name) => /^revision-\d{3}$/.test(name))
-    .sort();
-  const revision = revisions.at(-1);
-  requireThat(revision, 'Missing approved revision');
-  const dir = `${root}/${revision}/`;
-  const hashes = json(`${dir}hashes.json`);
-  const plan = json(`${dir}workflow.json`);
-  const required = ['spec.md', 'plan.md', 'workflow.json', 'approval.md'];
-  if (plan.ui === 'new') required.push(local(plan.design));
-  for (const file of required)
-    requireThat(Object.hasOwn(hashes, file), `Missing approved hash: ${file}`);
-  for (const [file, hash] of Object.entries(hashes)) {
-    requireThat(
-      text(hash) && digest(contents(dir + local(file))) === hash.toLowerCase(),
-      `Approval drift: ${file}`,
-    );
-  }
-  for (const file of ['spec.md', 'plan.md']) {
-    requireThat(
-      digest(contents(`${task}/${file}`)) === hashes[file].toLowerCase(),
-      `Working copy changed: ${file}`,
-    );
-  }
+    .sort()
+    .at(-1);
+}
+
+function validatePlan(plan) {
   requireThat(
-    ['codex', 'claude'].includes(plan.host) && object(plan.models),
+    object(plan) && ['codex', 'claude'].includes(plan.host) && object(plan.models),
     'Missing host or model approval',
   );
   requireThat(['none', 'existing', 'new'].includes(plan.ui), 'Specify ui: none, existing or new');
@@ -150,8 +137,124 @@ function approval() {
     !plan.verify.some((v) => /^--(quick|suite)(=|$)/.test(v)),
     'Need a full verification command',
   );
-  const key = digest(JSON.stringify([revision, hashes]));
-  return { plan, key, revision };
+}
+
+function draft(revision) {
+  const files = new Map();
+  for (const name of ['spec.md', 'plan.md', 'workflow.json']) {
+    const data = contents(`${task}/${name}`);
+    const body = new TextDecoder('utf-8', { fatal: true }).decode(data);
+    requireThat(text(body) && !body.includes('\0'), `Unreadable draft: ${name}`);
+    files.set(name, data);
+  }
+  const plan = JSON.parse(
+    files
+      .get('workflow.json')
+      .toString()
+      .replace(/^\uFEFF/, ''),
+  );
+  validatePlan(plan);
+  requireThat(
+    plan.visuals === undefined || Array.isArray(plan.visuals),
+    'Specify visuals as an array',
+  );
+  const visuals = [...(plan.visuals ?? [])];
+  if (plan.ui === 'new' || plan.design !== undefined) visuals.push(plan.design);
+  for (const file of visuals) {
+    local(file);
+    requireThat(
+      !/^(approved|approval\.md|hashes\.json|preview\.json|spec\.md|plan\.md|workflow\.json)(\/|$)/i.test(
+        file,
+      ),
+      `Reserved visual path: ${file}`,
+    );
+    files.set(file, contents(`${task}/${file}`));
+  }
+  const hashes = Object.fromEntries([...files].map(([name, bytes]) => [name, digest(bytes)]));
+  const id = digest(JSON.stringify([slug, revision, hashes])).slice(0, 16);
+  return { files, plan, preview: { id, revision, hashes } };
+}
+
+function prepare() {
+  const latest = latestRevision();
+  const next = Number(latest?.slice(-3) ?? 0) + 1;
+  requireThat(next <= 999, 'No revision numbers left');
+  const revision = `revision-${String(next).padStart(3, '0')}`;
+  const { files, plan, preview } = draft(revision);
+  if (action === 'preview') {
+    requireThat(!args.length, 'Use preview without arguments');
+    const receipt = local(`${task}/preview.json`);
+    const previous = latest && lstatSync(receipt, { throwIfNoEntry: false }) && json(receipt);
+    const unchanged =
+      previous && previous.revision === latest && same(previous.hashes, preview.hashes);
+    if (unchanged) {
+      approval();
+      console.log('Already approved', previous.id, latest);
+    } else {
+      save('preview.json', preview);
+      console.log('Preview', preview.id, revision, plan.host, JSON.stringify(plan.models));
+    }
+    for (const name of files.keys()) {
+      const path = name
+        .split('/')
+        .map(encodeURIComponent)
+        .join('/')
+        .replaceAll('(', '%28')
+        .replaceAll(')', '%29');
+      const label = name.replaceAll('[', '\\[').replaceAll(']', '\\]');
+      console.log(`[${label}](${task}/${path})`);
+    }
+    if (!unchanged)
+      console.log(
+        'Open the links and show the summary and links in chat before asking. Wait for explicit owner approval.',
+      );
+    return;
+  }
+  requireThat(
+    args.length === 1 && args[0] === preview.id && same(json(`${task}/preview.json`), preview),
+    'Missing or stale preview. Present the current drafts and obtain approval first',
+  );
+  const decision = readFileSync(0, 'utf8');
+  requireThat(text(decision), 'Supply the owner decision on stdin');
+  const record = `Preview: ${preview.id}\n\n${decision}`;
+  const staging = `approved/.pending-${randomUUID()}`;
+  try {
+    for (const [name, bytes] of files) save(`${staging}/${name}`, bytes, true);
+    save(`${staging}/approval.md`, record, true);
+    save(`${staging}/hashes.json`, { ...preview.hashes, 'approval.md': digest(record) }, true);
+    renameSync(`${task}/${staging}`, local(`${task}/approved/${revision}`));
+  } finally {
+    rmSync(`${task}/${staging}`, { recursive: true, force: true });
+  }
+  console.log('Recorded', revision, preview.id);
+}
+
+function approval() {
+  const revision = latestRevision();
+  requireThat(revision, 'Missing approved revision');
+  const dir = `${task}/approved/${revision}/`;
+  const { plan, preview } = draft(revision);
+  requireThat(
+    same(json(`${task}/preview.json`), preview),
+    'Working drafts differ from the approved preview',
+  );
+  const decision = contents(`${dir}approval.md`).toString('utf8');
+  const header = `Preview: ${preview.id}\n\n`;
+  requireThat(
+    decision.startsWith(header) && text(decision.slice(header.length)),
+    'Missing decision for this preview',
+  );
+  const hashes = json(`${dir}hashes.json`);
+  for (const [file, hash] of Object.entries({
+    ...preview.hashes,
+    'approval.md': digest(decision),
+  })) {
+    requireThat(
+      hashes[file] === hash && digest(contents(dir + file)) === hash,
+      `Approval drift: ${file}`,
+    );
+  }
+  return { plan, key: digest(JSON.stringify([revision, hashes])), revision };
 }
 
 function redEvidence() {
@@ -301,7 +404,11 @@ function check(approved, tests) {
 }
 
 function main() {
-  requireThat(isSlug(slug), 'Use <slug> [plan|model|baseline|verify|check|checkpoint]');
+  requireThat(
+    isSlug(slug),
+    'Use <slug> [preview|approve|plan|model|baseline|verify|check|checkpoint]',
+  );
+  if (action === 'preview' || action === 'approve') return prepare();
   if (action === 'checkpoint') return checkpoint();
   if (action === 'model') {
     const { plan, revision } = approval();
