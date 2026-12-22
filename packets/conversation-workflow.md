@@ -15,6 +15,7 @@ The workflow leaves the project's permission tier and deployment policy unchange
 - AC-407: bind full verification to the approved command and current inputs. A rerun invalidates old evidence.
 - AC-408: require independent review, the explainer and applicable UI and design evidence for readiness.
 - AC-409: replace separate checkpoints atomically and preserve the last good save on rejected input.
+- AC-410: preview readable drafts and visuals before approval and block dispatch unless the decision matches the current preview.
 
 Live workflow behavior is evaluated separately in `evals/conversation-workflow.md`;
 passing these repository checks does not establish that an agent followed a prompt.

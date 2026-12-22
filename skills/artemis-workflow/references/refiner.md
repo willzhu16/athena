@@ -52,15 +52,23 @@ empty, and error states. Favor local wireframes/diagrams; generation is subject 
 spending contract. Explain the stack with a small diagram, a purpose per component,
 installed versions, and current primary sources for material choices.
 
-Present one complete approval package: behavior/examples, non-goals, design references,
-stack/dependencies, task ownership, the proposed host and role-to-model table, test approach,
-costs/limits, and delivery boundaries. Lead with a short owner page, normally 400-650
-words or less for smaller work; link engineering detail. Keep material decisions and
-costs on the owner page. The stopping condition is clear business behavior and understood
-tradeoffs, not a question allowance. Ask for approval of the plan and its model mix
-together. Keep the selected designer's identity and agreed comparison criteria.
-Snapshot explicit approval using artifacts, then enter orchestration; do not request a
-second decomposition approval for the same scope.
+Once the behavior and tradeoffs are clear, save a short owner spec, engineering
+plan and workflow.json under `docs/changes/<slug>/` in the target project. Include
+the proposed role-to-model table, delivery boundaries, selected designer and
+agreed comparison criteria. Follow [delivery](delivery.md) to run
+`node .athena/delivery.mjs <slug> preview` and open every linked file.
+If a save, preview or read fails, report the blocker and withhold the question.
+
+Before asking for approval, show the owner a short chat summary covering an
+example, scope and exclusions, design, stack and tradeoffs, tests, host and
+model mix, costs and limits. Link the saved spec, plan and each visual directly
+in that message. Use links the owner can open in this host. Tool output and a
+private plan panel are insufficient. If using a separate approval dialog, send
+the summary and links in visible chat first.
+
+Ask once for the plan and model mix together. Wait for explicit agreement
+before recording that preview and entering orchestration. If the drafts change,
+repeat preview, show the delta with fresh links and wait for a new decision.
 
 An unambiguous bounded edit may use the owner's request as authorization, a short plan,
 and relevant checks. A bug still needs a meaningful red regression test; a typo does

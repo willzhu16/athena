@@ -6,15 +6,28 @@ project suite and keep short edits on their existing lighter path.
 
 ## Prepare and approve
 
-In `docs/changes/<slug>/` write the owner spec and plan. Propose the model mix
-in the plan and show any costs, limits and exceptions. After explicit approval,
-copy the exact working `spec.md`, `plan.md`, the following `workflow.json` and
-any chosen mockup into `approved/revision-001/`. Include `approval.md` with the
-owner's decision, reference, date and accepted models. Use a public-safe summary
-and keep private messages and raw logs out of version control. Store a filename to
-SHA-256 map covering each of those files, including approval.md, in `hashes.json`.
-Use filenames relative to that revision. Always verify the decision against the
-conversation. Local files cannot authenticate an owner or a worker.
+1. Save `spec.md`, `plan.md` and `workflow.json` in `docs/changes/<slug>/`.
+   Save any visuals there too. List additional diagrams in `visuals`, for
+   example `["design/flow.svg"]`. Visual paths are relative to the task folder.
+2. Run `node .athena/delivery.mjs <slug> preview`. This validates the drafts,
+   saves their hashes in `preview.json` and prints an ID, roster and links.
+   Open every link. If a file cannot be saved or opened, stop and explain.
+3. Show the [refiner summary](refiner.md) and direct, working links in chat.
+   Ask for approval of this plan and mix. Wait. A preview grants no authority.
+4. Only after an explicit yes, pipe a short public-safe Markdown record of the
+   decision, date, reference and accepted models to
+   `node .athena/delivery.mjs <slug> approve <preview-id>`. Use the ID shown
+   with that proposal. The command snapshots the reviewed bytes, `approval.md`
+   and `hashes.json` in the next `approved/revision-NNN/` directory. Keep
+   private messages and raw logs out of version control.
+
+If files change, preview again, show the revised links and delta and obtain a
+fresh decision. A new preview pauses dispatch on the old one. If preview says
+`Already approved`, keep the existing decision and skip the question. Keep the working
+files and preview together. For work approved before previews existed, finish
+with the original installed workflow or present a fresh revision after upgrading.
+Never reconstruct a prior preview. Local records cannot prove a message was
+displayed or authenticate an owner or worker. Check the actual conversation.
 
 Example for a new visual direction when the owner selects the current session
 model for all roles:

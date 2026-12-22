@@ -52,9 +52,11 @@ Recompile and repeat the check to see the difference.
 
 The [conversation workflow](conductor.md#opt-in-conversation-workflow) is
 optional. Omit `workflow` for the base installation. With it enabled, the agent
-clarifies business examples and proposes a design and model assignments for
-approval. Independent tests precede implementation. A fresh reviewer evaluates
-the integrated change.
+works through examples with you, then saves the spec and plan. You get a short
+summary in chat and links to those files and any mockups before you decide.
+If the plan or model assignments change, you get to see what changed and
+decide again. Independent tests precede implementation. A fresh reviewer
+evaluates the integrated change.
 
 For example, a test that checks the number of returned items can miss a broken
 sort order. The [delivery check](skills/artemis-workflow/references/delivery.md)

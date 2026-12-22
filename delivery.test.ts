@@ -1,7 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
-  cpSync,
   existsSync,
   linkSync,
   mkdirSync,
@@ -40,7 +39,10 @@ afterEach(() => {
 });
 
 // Exercise the portable CLI as a consumer, including its real child process and files.
-const project = (options: Record<string, unknown> = {}) => {
+const project = (
+  options: Record<string, unknown> = {},
+  stage: 'approved' | 'draft' | 'legacy' = 'approved',
+) => {
   const dir = mkdtempSync(join(tmpdir(), 'athena-delivery-'));
   temporary.push(dir);
   const put = (path: string, text: string) => {
@@ -66,12 +68,12 @@ const project = (options: Record<string, unknown> = {}) => {
   };
   const hashes: Record<string, string> = {};
   for (const [path, text] of Object.entries(snapshot)) {
+    if (path !== 'approval.md') put(`${change}/${path}`, text);
+    if (stage !== 'legacy') continue;
     put(`${approved}/${path}`, text);
     hashes[path] = createHash('sha256').update(text).digest('hex');
   }
-  put(`${approved}/hashes.json`, JSON.stringify(hashes));
-  put(`${change}/spec.md`, snapshot['spec.md']);
-  put(`${change}/plan.md`, snapshot['plan.md']);
+  if (stage === 'legacy') put(`${approved}/hashes.json`, JSON.stringify(hashes));
   put(test, 'assert.equal(total(1, 2), 3);');
   put('src/total.js', 'const total = (a, b) => a + b;');
   put('red.log', 'AssertionError: expected 3 but received 0');
@@ -133,17 +135,122 @@ const project = (options: Record<string, unknown> = {}) => {
       }),
     );
   };
-  return { dir, put, read, ok, blocked, verify, review };
+  const approve = () => {
+    ok(['preview']);
+    const { id } = JSON.parse(read(`${change}/preview.json`));
+    ok(['approve', id], snapshot['approval.md']);
+  };
+  if (stage === 'approved') approve();
+  return { dir, put, read, ok, blocked, verify, review, approve };
 };
 
 describe('delivery readiness', () => {
+  it('AC-410: blocks dispatch with a snapshot but no visible plan preview', () => {
+    const { blocked } = project({}, 'legacy');
+    blocked(['plan']);
+    blocked(['model', 'codex', 'tester', 'inherit']);
+    blocked(['baseline']);
+  });
+
+  it.each(['codex', 'claude'])(
+    'AC-410: links the drafts and visuals before %s approval',
+    (host) => {
+      const { ok, blocked, put, read, dir } = project(
+        { ...newDesign, host, visuals: ['flow chart.svg'] },
+        'draft',
+      );
+      put(`${change}/flow chart.svg`, '<svg/>');
+      const output = ok(['preview']);
+      for (const file of ['spec.md', 'plan.md', 'mock.html', 'flow chart.svg']) {
+        expect(output).toContain(`(${change}/${encodeURIComponent(file)})`);
+      }
+      expect(output).toContain(host);
+      expect(output).toContain('tester');
+      expect(existsSync(join(dir, approved))).toBe(false);
+      blocked(['plan']);
+      const id = JSON.parse(read(`${change}/preview.json`)).id;
+      expect(output).toContain(id);
+      blocked(['approve', id], ' ');
+      blocked(['approve', 'wrong'], 'Owner approved');
+      ok(['approve', id], 'Owner approved');
+      ok(['model', host, 'tester', 'inherit']);
+      expect(read(`${approved}/flow chart.svg`)).toBe('<svg/>');
+      blocked(['approve', id], 'Replayed');
+      expect(read(`${approved}/approval.md`)).toContain('Owner approved');
+    },
+  );
+
+  it('AC-410: refuses missing, blank or unreadable drafts and a failed preview write', () => {
+    const { dir, blocked, put } = project({}, 'draft');
+    const path = `${change}/plan.md`;
+    rmSync(join(dir, path));
+    blocked(['preview']);
+    put(path, '   \n');
+    blocked(['preview']);
+    writeFileSync(join(dir, path), Buffer.from([0xff, 0xff]));
+    blocked(['preview']);
+    put(path, 'Ready to read.');
+    mkdirSync(join(dir, change, 'preview.json'));
+    blocked(['preview']);
+    expect(existsSync(join(dir, approved))).toBe(false);
+  });
+
+  it.each(['spec.md', 'plan.md', 'workflow.json', 'mock.html'])(
+    'AC-410: a change to %s needs a fresh preview and a new decision',
+    (file) => {
+      const { dir, ok, put, read, blocked } = project(newDesign, 'draft');
+      ok(['preview']);
+      const id = JSON.parse(read(`${change}/preview.json`)).id;
+      const path = `${change}/${file}`;
+      put(path, file === 'workflow.json' ? read(path).replace('codex', 'claude') : 'Updated');
+      blocked(['approve', id], 'Owner approved previous plan');
+      expect(existsSync(join(dir, approved))).toBe(false);
+      ok(['preview']);
+      blocked(['approve', id], 'Still the previous decision');
+      const next = JSON.parse(read(`${change}/preview.json`)).id;
+      ok(['approve', next], 'Owner approved changed plan');
+      ok(['plan']);
+      put(path, `${read(path)}\n`);
+      blocked(['plan']);
+    },
+  );
+
+  it('AC-410: a pending revision suspends dispatch even after restoring the old files', () => {
+    const { ok, put, read, blocked } = project();
+    const path = `${change}/plan.md`;
+    const original = read(path);
+    put(path, 'Now include tax.');
+    ok(['preview']);
+    put(path, original);
+    blocked(['plan']);
+    blocked(['model', 'codex', 'tester', 'inherit']);
+  });
+
+  it('AC-410: reopening an unchanged approved plan preserves the decision', () => {
+    const { ok, read } = project();
+    const before = read(`${change}/preview.json`);
+    const output = ok(['preview']);
+    expect(read(`${change}/preview.json`)).toBe(before);
+    expect(output).toContain('Already approved');
+    ok(['plan']);
+  });
+
+  it('AC-410: refuses an unavailable visual or one outside the task', () => {
+    const { put, blocked } = project({ visuals: ['design/flow.svg'] }, 'draft');
+    blocked(['preview']);
+    put(`${change}/design/flow.svg`, '  ');
+    blocked(['preview']);
+    project({ visuals: ['../../../review.md'] }, 'draft').blocked(['preview']);
+  });
+
   it('AC-405: shows the approved roster and validates the latest revision and working copy', () => {
-    const { ok, blocked, put, dir } = project();
+    const { ok, blocked, put, approve } = project();
     const roster = ok(['plan']);
     for (const role of Object.keys(models)) expect(roster).toContain(role);
     expect(roster).toContain('inherit');
     const latest = `${change}/approved/revision-002`;
-    cpSync(join(dir, approved), join(dir, latest), { recursive: true });
+    put(`${change}/spec.md`, 'Show the sum with tax.');
+    approve();
     put(`${approved}/spec.md`, 'obsolete');
     ok(['plan']);
     put(`${latest}/approval.md`, 'edited after approval');
@@ -153,7 +260,7 @@ describe('delivery readiness', () => {
   it.each([{ tester: undefined }, { reviewer: 4 }, { stranger: 'inherit' }])(
     'AC-405: rejects a missing, malformed or unknown role in %j',
     (override) => {
-      project({ models: { ...models, ...override } }).blocked(['plan']);
+      project({ models: { ...models, ...override } }, 'draft').blocked(['preview']);
     },
   );
 

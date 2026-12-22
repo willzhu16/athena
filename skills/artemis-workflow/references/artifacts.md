@@ -8,6 +8,8 @@ task/PR notes for a short plan and evidence; do not manufacture this whole struc
 |---|---|
 | `spec.md` | Short owner page: goal, behavior/examples, non-goals, design/stack, costs, limits |
 | `plan.md` | Engineering contracts, dependencies/tasks, file ownership, gate commands |
+| `workflow.json` | Proposed models, tests, inputs, full check and visual paths |
+| `preview.json` | Generated ID and hashes of the latest proposed revision |
 | `progress.md` | Current phase, assignments, completed/pending work, blockers, next action |
 | `progress/<task-id>.md` | One worker's bounded checkpoint, with exactly one assigned writer |
 | `evidence.md` | Expected failures, green runs, review findings, exercised flows, hashes |
@@ -23,11 +25,11 @@ instead of hiding a material tradeoff in them. Use a useful mockup or diagram wi
 caption/text description. Present behavior, design, stack/dependencies, decomposition,
 testing, and delivery boundaries as one approval package.
 
-Use the [delivery command](delivery.md) for new substantial revisions.
-Each `approved/revision-NNN/` contains `spec.md`, `plan.md`, `workflow.json` and
-`approval.md`. Include the [approved model mix](models.md) and a hashes.json
-map covering all four files and the selected mockup. Never backfill approvals.
-Record a reference to the owner's explicit approval and the date in approval.md.
+Use the [delivery command](delivery.md) before requesting approval. Open and
+link the drafts and visuals alongside the chat summary. If any are unavailable,
+report the blocker instead of asking. After explicit agreement, `approve` saves
+the previewed files, [model mix](models.md), decision and hashes together in
+`approved/revision-NNN/`. Never backfill approvals.
 Keep private conversation transcripts out of committed files. Never
 invent an approval or infer one from discovery answers. Hashes detect changed content;
 they do not authenticate the human. Preserve old revisions and create a new one for
