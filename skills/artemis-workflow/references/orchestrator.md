@@ -64,7 +64,8 @@ replace the objective. A clarification preserving behavior updates affected note
 tests, or docs only when needed. For a new feature, changed acceptance outcome, recurring
 cost, destructive data change, or materially different design, stop affected workers,
 preserve unrelated safe work, present the delta, and record a new approved revision
-before continuing. Old evidence does not verify new meaning, even with the same AC ID.
+before continuing. Re-run preview and show the revised summary and links before
+asking. Old evidence does not verify new meaning, even with the same AC ID.
 
 After two failed fixes of the same issue or two unresolved review rounds, stop that
 loop, re-investigate, and present the evidence and owner decision needed. A missing

@@ -7,7 +7,7 @@ export const WORKFLOW_MANIFEST = '.athena/workflow-files.json';
 const deliveryPath = '.athena/delivery.mjs';
 const SKILL_MARKER = '# ATHENA-WORKFLOW conversation-v1';
 export const WORKFLOW_ENTRY =
-  '## Conversation workflow\nFor substantial work or improvement requests, load artemis-workflow: refine first, then delegate bounded tasks after approval. Skip trivial edits and explanation-only requests.';
+  '## Conversation workflow\nFor substantial work or improvement requests, load artemis-workflow: refine, show saved plans, await approval, then delegate. Skip trivial edits and explanation-only requests.';
 
 const specialists = {
   'security-reviewer': 'Review access controls and sensitive data handling.',

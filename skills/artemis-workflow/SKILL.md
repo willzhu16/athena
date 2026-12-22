@@ -7,8 +7,10 @@ description: Refine substantial ideas and improvement requests into an approved 
 
 Use this on demand in a project enabled for `conversation-v1`. Keep the customer
 conversation in the main thread: refine first, orchestrate after explicit approval.
-Preserve accepted answers and existing authorization; a discovery answer alone is
-not approval to build. Clear small changes use a short plan and relevant checks.
+Preserve accepted answers and existing authorization. For substantial work, run
+[preview](references/delivery.md), open the drafts and show a summary and links
+in chat before asking for approval. Discovery answers alone cannot authorize a
+build. Clear small changes use a short plan and relevant checks.
 
 Read only the references needed for the current phase:
 
@@ -28,7 +30,7 @@ Read only the references needed for the current phase:
 | Measurable latency or resource targets | [Performance tester](references/performance-tester.md) |
 | High-impact business edge cases | [Adversarial tester](references/adversarial-tester.md) |
 | Choose a model mix and obtain approval before dispatch | [Models](references/models.md) |
-| Freeze tests, verify and check readiness | [Delivery command](references/delivery.md) |
+| Preview drafts, record approval, freeze tests and verify | [Delivery command](references/delivery.md) |
 | Reuse failure cases applicable to this task | [Regression catalog](references/regressions.md) |
 | Approval package, checkpoints, evidence, delivery | [Artifacts](references/artifacts.md) |
 | Smallest complete change and concise communication | [Style](references/style.md) |
@@ -51,3 +53,5 @@ Generic approval never authorizes new spending, publishing, merging, or fleet ad
 
 - Keep refinement open while consequential ambiguity remains; a short final spec
   must not become a question cap or hide material technical tradeoffs.
+- A later snapshot cannot show what the owner saw. Check the files and links
+  at the first approval question, including after a revision (EVAL-17).
